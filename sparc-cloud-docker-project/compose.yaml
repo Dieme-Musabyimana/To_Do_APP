@@ -1,0 +1,89 @@
+services:
+  # 1. DATABASE SERVICE: MySQL Engine
+  mysql-db:
+    image: mysql:8.0
+    container_name: todo-mysql-db
+    restart: always
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: ${MYSQL_DATABASE_NAME}
+      MYSQL_USER: ${MYSQL_APP_USER}
+      MYSQL_PASSWORD: ${MYSQL_APP_PASSWORD}
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+    networks:
+      - todo-network
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-p${MYSQL_ROOT_PASSWORD}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 90s
+
+  # 2. BACKEND SERVICE: Node.js API
+  backend:
+    build:
+      context: ./backend
+    container_name: todo-backend-api
+    restart: always
+    environment:
+      MYSQL_HOST: mysql-db
+      MYSQL_USER: ${MYSQL_APP_USER}
+      MYSQL_PASSWORD: ${MYSQL_APP_PASSWORD}
+      MYSQL_DB: ${MYSQL_DATABASE_NAME}
+      PORT: 3000
+    ports:
+      - "3000:3000"
+    networks:
+      - todo-network
+    depends_on:
+      mysql-db:
+        condition: service_healthy
+
+  # 3. FRONTEND SERVICE: React UI App
+  frontend:
+    build:
+      context: ./client
+      target: development
+    container_name: todo-frontend-react
+    restart: always
+    ports:
+      - "3001:5173"
+    environment:
+      - VITE_API_URL=http://localhost:3000
+      - REACT_APP_API_URL=http://localhost:3000
+    volumes:
+      - ./client:/app
+      - /app/node_modules
+    networks:
+      - todo-network
+    depends_on:
+      backend:
+        condition: service_started
+  # 4. DATABASE ADMINISTRATION: phpMyAdmin Web Interface
+  phpmyadmin:
+    image: phpmyadmin:latest
+    container_name: todo-phpmyadmin
+    restart: always
+    environment:
+      PMA_HOST: mysql-db
+      PMA_USER: root
+      PMA_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+    ports:
+      - "8080:80"
+    networks:
+      - todo-network
+    depends_on:
+      mysql-db:
+        condition: service_healthy
+
+# GLOBAL PERSISTENCE & ISOLATION NETWORKS
+volumes:
+  mysql_data:
+    name: todo_mysql_persistent_storage
+
+networks:
+  todo-network:
+    name: todo_app_isolated_network
